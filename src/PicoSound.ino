@@ -11,7 +11,7 @@
  *  status indication using FastLED and MobaLedLib.
 */
 
-#include "pico/multicore.h"
+#include "pico/mutex.h"
 #include "MobaLedLib.h"
 #include "PicoFlashStorage.h"
 #include "MLLSoundTiny.h"
@@ -70,6 +70,11 @@ uint8_t logState = 0;
 using namespace PicoFlashStorage;
 FlashStorage* pStorage;
 
+// core1 processes the sound commands. It must be started with loop1(), otherwise it can't be stopped while the flash is written
+volatile bool soundReady = false;     // set by core0 if the sound handlers are initialized
+auto_init_mutex(soundMutex);          // held by core1 while sending, so that a command isn't interrupted by a flash write
+
+
 // Status signal members and defines
 enum Signal : uint8_t {
   SIG_ERROR = 0,
@@ -81,6 +86,17 @@ enum Signal : uint8_t {
   SIG_IDENTITY = 6,
   SIG_MAX = SIG_IDENTITY
 };
+
+// must be placed after the enum, the automatically created prototypes are inserted before the first function
+void beforeFlashAccess()
+{
+  mutex_enter_blocking(&soundMutex);
+}
+
+void afterFlashAccess()
+{
+  mutex_exit(&soundMutex);
+}
 
 const uint8_t HB_INPUT = 0;
 const uint32_t STARTUP_SIGNAL_DURATION = 2400;  // [ms]
@@ -187,8 +203,10 @@ void setup()
 
   setupSoundModules(pStorage, 0);
 
-  MLLAPP_LOG(3, "Initialize core1");
-  multicore_launch_core1(core1_entry);
+  MLLAPP_LOG(3, "Activate sound processing on core1\n");
+  FlashStorage::setAccessCallbacks(beforeFlashAccess, afterFlashAccess);
+  __dmb();              // sound handlers must be visible for core1 before the flag is set
+  soundReady = true;
 
   MLLAPP_LOG(3, "Activating buttons");
   ButtonConfig* buttonConfig = ButtonConfig::getSystemButtonConfig();
@@ -215,27 +233,26 @@ void setupSoundModules(FlashStorage* pStorage, uint8_t basePin)
   }
 }
 
-void core1_entry()
+void loop1()
 {
-  // process the data queue of the sound handlers in an infinite loop, so that the main loop is not blocked by waiting for the sound module to be ready
-  while (true)
+  // process the data queue of the sound handlers on core1, so that the main loop is not blocked by waiting for the sound module to be ready
+  if (soundReady)
   {
+    __dmb();
     for (int index = 0; index < NUM_SOUND_CONTROLLERS; index++)
     {
+      mutex_enter_blocking(&soundMutex);
       ledToSound[index]->processQueue();
+      mutex_exit(&soundMutex);
     }
-    delay(10);
   }
+  delay(10);
 }
 
 void loop()
 {
   // Handle serial commands for Identity feature
-  while (Serial.available())
-  {
-    char c = Serial.read();
-    MllAdminReceive(c);
-  }
+  MllAdminPoll();
 
   // Update Identity blinking
   MllIdentUpdate();
@@ -256,7 +273,8 @@ void loop()
   {
     if (!mllIdentActive)
     {
-      setSignal((Signal)pLEDReceiver->getState());
+      // a failed write to the flash storage has priority over the receiver state
+      setSignal(pStorage->hasWriteError() ? SIG_FLASH_ERROR : (Signal)pLEDReceiver->getState());
     }
     else
     {
@@ -284,6 +302,7 @@ void updateSound(uint8_t ledOffset)
 
 void showCriticalError(const char* message)
 {
+  setSignal(SIG_FLASH_ERROR);
   auto lastTick = millis();
   do
   {
