@@ -2,7 +2,7 @@
 
 (deutsche Version weiter unten)
 
-**Version 1.2**
+**Version 1.3**
 
 Brief description
 ----------------
@@ -48,7 +48,11 @@ The project is built with [PlatformIO](https://platformio.org). The UF2 file is 
 
 Press BOOTSEL while connecting the Pico and copy the UF2 file to the drive `RPI-RP2`. The stored configuration is kept.
 
-### What's new in 1.2
+### What's new in 1.3
+
+- Same version number as the servo firmwares.
+
+Changes since 1.1:
 
 - The sound commands are processed by `loop1()`. Core 1 is stopped while the flash is written, before a crash was possible.
 - Incomplete or disturbed LED signals don't lead to a hang any longer.
@@ -106,7 +110,11 @@ Gebaut wird mit [PlatformIO](https://platformio.org). Die UF2-Datei wird in den 
 
 Den Pico mit gedrückter BOOTSEL-Taste anschließen und die UF2-Datei auf das Laufwerk `RPI-RP2` kopieren. Die gespeicherte Konfiguration bleibt erhalten.
 
-### Neu in 1.2
+### Neu in 1.3
+
+- Gleiche Versionsnummer wie die Servo-Firmwares.
+
+Änderungen seit 1.1:
 
 - Die Soundkommandos werden in `loop1()` verarbeitet. Core 1 wird beim Schreiben in den Flash angehalten, vorher war ein Absturz möglich.
 - Unvollständige oder gestörte LED-Signale führen nicht mehr zum Hängenbleiben.
